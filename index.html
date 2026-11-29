@@ -24,13 +24,41 @@
     min-height:100vh;
     padding:calc(env(safe-area-inset-top) + 18px) 16px calc(env(safe-area-inset-bottom) + 24px);
   }
+  .topbar{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:10px;
+    margin:4px 4px 16px;
+  }
   h1{
     font-size:17px;
     font-weight:700;
     letter-spacing:-0.2px;
-    margin:4px 4px 16px;
+    margin:0;
     color:var(--muted);
   }
+  button.sort{
+    border:1px solid var(--line);
+    background:transparent;
+    color:var(--muted);
+    font:inherit;
+    font-size:13px;
+    font-weight:600;
+    line-height:1;
+    border-radius:999px;
+    padding:8px 14px;
+    flex:0 0 auto;
+    touch-action:manipulation;
+    transition:background-color .15s ease,color .15s ease,border-color .15s ease;
+  }
+  button.sort:active{opacity:.7;}
+  button.sort.on{
+    background:var(--accent);
+    border-color:var(--accent);
+    color:#ffffff;
+  }
+  button.sort[hidden]{display:none;}
   form{
     display:flex;
     gap:8px;
@@ -120,6 +148,32 @@
     opacity:.55;
   }
   .del:active{opacity:1;}
+  .move{
+    flex:0 0 auto;
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+    margin-top:-3px;
+  }
+  .move button{
+    width:36px;height:30px;
+    padding:0;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    border:1px solid var(--line);
+    border-radius:10px;
+    background:transparent;
+    color:var(--text);
+    font-size:11px;
+    line-height:1;
+    -webkit-user-select:none;
+    user-select:none;
+    touch-action:manipulation;
+  }
+  .move button:active{background:#f6ece2;}
+  .move button:disabled{opacity:.22;}
+  li.shifting{transition:transform .12s ease;}
   .empty{
     margin-top:36px;
     text-align:center;
@@ -130,7 +184,10 @@
 </style>
 </head>
 <body>
-  <h1>메모</h1>
+  <div class="topbar">
+    <h1>메모</h1>
+    <button class="sort" id="sort" type="button" hidden aria-label="순서 바꾸기">순서</button>
+  </div>
 
   <form id="add">
     <textarea id="text" rows="1" placeholder="세 줄까지 적을 수 있어요"></textarea>
@@ -146,9 +203,12 @@
   const form = document.getElementById('add');
   const ta = document.getElementById('text');
   const list = document.getElementById('list');
+  const sortBtn = document.getElementById('sort');
 
   let memos = [];
   try { memos = JSON.parse(localStorage.getItem(KEY) || '[]') || []; } catch (e) { memos = []; }
+  if (!Array.isArray(memos)) memos = [];
+  let sorting = false;
 
   function save(){
     try { localStorage.setItem(KEY, JSON.stringify(memos)); } catch (e) {}
@@ -172,8 +232,31 @@
 
   function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
+  function moveBy(id, dir){
+    const i = memos.findIndex(function(m){ return m.id === id; });
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= memos.length) return;
+    const tmp = memos[i];
+    memos[i] = memos[j];
+    memos[j] = tmp;
+    save();
+    render();
+  }
+
+  function syncSortBtn(){
+    if (memos.length < 2) sorting = false;
+    sortBtn.hidden = memos.length < 2;
+    sortBtn.textContent = sorting ? '완료' : '순서';
+    sortBtn.setAttribute('aria-label', sorting ? '순서 바꾸기 끝내기' : '순서 바꾸기');
+    sortBtn.setAttribute('aria-pressed', sorting ? 'true' : 'false');
+    if (sorting) sortBtn.classList.add('on');
+    else sortBtn.classList.remove('on');
+  }
+
   function render(){
     list.innerHTML = '';
+    syncSortBtn();
+
     if (!memos.length){
       const li = document.createElement('li');
       li.className = 'empty';
@@ -187,7 +270,7 @@
       return;
     }
 
-    memos.forEach(function(m){
+    memos.forEach(function(m, idx){
       const li = document.createElement('li');
       if (m.done) li.classList.add('done');
 
@@ -205,23 +288,53 @@
       body.className = 'body';
       body.textContent = m.text;
 
-      const del = document.createElement('button');
-      del.className = 'del';
-      del.type = 'button';
-      del.textContent = '×';
-      del.setAttribute('aria-label', '지우기');
-      del.addEventListener('click', function(){
-        memos = memos.filter(function(x){ return x.id !== m.id; });
-        save();
-        render();
-      });
-
       li.appendChild(check);
       li.appendChild(body);
-      li.appendChild(del);
+
+      if (sorting){
+        const move = document.createElement('div');
+        move.className = 'move';
+
+        const up = document.createElement('button');
+        up.type = 'button';
+        up.textContent = '▲';
+        up.setAttribute('aria-label', '위로 올리기');
+        up.disabled = idx === 0;
+        up.addEventListener('click', function(){ moveBy(m.id, -1); });
+
+        const down = document.createElement('button');
+        down.type = 'button';
+        down.textContent = '▼';
+        down.setAttribute('aria-label', '아래로 내리기');
+        down.disabled = idx === memos.length - 1;
+        down.addEventListener('click', function(){ moveBy(m.id, 1); });
+
+        move.appendChild(up);
+        move.appendChild(down);
+        li.appendChild(move);
+      } else {
+        const del = document.createElement('button');
+        del.className = 'del';
+        del.type = 'button';
+        del.textContent = '×';
+        del.setAttribute('aria-label', '지우기');
+        del.addEventListener('click', function(){
+          memos = memos.filter(function(x){ return x.id !== m.id; });
+          save();
+          render();
+        });
+        li.appendChild(del);
+      }
+
       list.appendChild(li);
     });
   }
+
+  sortBtn.addEventListener('click', function(){
+    if (memos.length < 2) return;
+    sorting = !sorting;
+    render();
+  });
 
   form.addEventListener('submit', function(e){
     e.preventDefault();
